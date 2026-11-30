@@ -79,6 +79,12 @@ static double jaccard(const std::set<std::string>& a, const std::set<std::string
 // costruttore
 RunCache::RunCache(const std::string& cache_dir): cache_dir_(cache_dir), index_path_(cache_dir_ / "index.json") {}
 
+fs::path RunCache::run_dir(const std::string& run_id) const {
+    if (run_id.empty() || run_id == "." || run_id == ".." || run_id.find_first_of("/\\") != std::string::npos)
+        throw std::invalid_argument("run_id non valido per la cache: '" + run_id + "'");
+    return cache_dir_ / run_id;
+}
+
 JsonObject RunCache::load_index() const {
     auto idx = read_json(index_path_);
     if (idx && idx->is_object() && idx->contains("runs") && (*idx)["runs"].is_array())
@@ -92,7 +98,7 @@ void RunCache::save_index(const JsonObject& index) const {
 
 void RunCache::save_run(const std::string& run_id, const std::string& prompt, const JsonObject& agent_config,
                         const StepResults& step_results, const JsonObject& final_result, const JsonObject& metadata) {
-    const fs::path dir = cache_dir_ / run_id;
+    const fs::path dir = run_dir(run_id);   // rifiuta run_id che uscirebbero dalla cache
     fs::create_directories(dir);   // crea anche la cache_dir al primo salvataggio
 
     // Un file JSON per step, con tutti gli N risultati.
@@ -142,7 +148,7 @@ std::vector<std::string> RunCache::find_similar_runs(const std::string& prompt, 
 }
 
 std::optional<std::vector<JsonObject>> RunCache::load_step_results(const std::string& run_id, const std::string& step_name) const {
-    auto raw = read_json(cache_dir_ / run_id / (step_name + ".json"));
+    auto raw = read_json(run_dir(run_id) / (step_name + ".json"));
     if (!raw || !raw->is_array() || raw->empty())
         return std::nullopt;
     return std::vector<JsonObject>(raw->begin(), raw->end());
@@ -150,7 +156,13 @@ std::optional<std::vector<JsonObject>> RunCache::load_step_results(const std::st
 
 StepResults RunCache::load_all_step_results(const std::string& run_id) const {
     StepResults results;
-    if (!fs::is_directory(cache_dir_ / run_id))
+    fs::path dir;
+    try {
+        dir = run_dir(run_id);
+    } catch (const std::invalid_argument&) {
+        return results;               // run_id non valido: nessuna run da caricare
+    }
+    if (!fs::is_directory(dir))
         return results;
 
     static const std::vector<std::string> step_names = {"decide_tool", "lookup_sales_data", "analyzing_data", "create_visualization"};

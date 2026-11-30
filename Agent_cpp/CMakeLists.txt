@@ -94,6 +94,8 @@ add_executable(data_agent_cpp
     src/steps.cpp
     src/utils.cpp
     src/data_agent.cpp
+    src/cache.cpp
+    src/config.cpp
 )
 
 target_link_libraries(data_agent_cpp PRIVATE

@@ -52,12 +52,14 @@ class RunCache {
 
         /**
          * @brief Trova le run con prompt simile (similarità di Jaccard sull'insieme di parole).
+         *
+         * La soglia di default (0.3) è quella di RunCache.find_similar_runs in Python.
          * @param prompt Prompt di riferimento.
          * @param top_k Numero massimo di run restituite.
          * @param similarity_threshold Similarità minima in [0, 1].
          * @return run_id ordinati per similarità decrescente.
          */
-        std::vector<std::string> find_similar_runs(const std::string& prompt, std::size_t top_k = 5, double similarity_threshold = 0.6) const;
+        std::vector<std::string> find_similar_runs(const std::string& prompt, std::size_t top_k = 5, double similarity_threshold = 0.3) const;
 
         /**
          * @brief Carica i risultati di tutti gli step di una run 
@@ -69,6 +71,9 @@ class RunCache {
         std::filesystem::path cache_dir_;
         std::filesystem::path index_path_;
 
+        // Cartella della run. Il run_id diventa un nome di cartella: vuoto, ".", ".." o con '/' o '\\'
+        // potrebbe scrivere fuori dalla cache, quindi viene rifiutato con std::invalid_argument.
+        std::filesystem::path run_dir(const std::string& run_id) const;
         // Carica da disco la lista dei risultati di uno step (nullopt se manca, è illeggibile o vuota).
         std::optional<std::vector<JsonObject>> load_step_results(const std::string& run_id, const std::string& step_name) const;
         // Legge index.json; se manca o è corrotto restituisce {"runs": []}
