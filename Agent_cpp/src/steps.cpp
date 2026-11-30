@@ -6,8 +6,10 @@
 #include <numeric>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <iomanip>
+#include "timing.h"
 
 namespace agent_cpp{
 
@@ -200,7 +202,7 @@ JsonObject LookupSalesData(const JsonObject& in_state, std::shared_ptr<agents::C
     try{
         std::string formatted_cot_prompt = format_cot_prompt(formatted_prompt, state);
         auto llm = context->getLLM();
-        auto response = llm->chat(formatted_cot_prompt);
+        auto response = timed_llm_call([&]{ return llm->chat(formatted_cot_prompt); });
         std::string raw_llm_response = response.content;
 
         std::string sql_query = clean_sql_output(raw_llm_response);
@@ -294,30 +296,18 @@ Provide a direct, concise answer in natural language (2-3 sentences). Focus only
  * 
  */
 static std::string enrich_csv_with_stats(const std::string& csv_data){
-    if (csv_data.empty()) 
-        return csv_data;
-    std::istringstream ss(csv_data);
-    std::string line;
-    if (!std::getline(ss, line)) 
+    const CsvTable table = parse_csv(csv_data);
+    if (table.columns.empty())
         return csv_data;
 
-    std::vector<std::string> headers;
-    std::istringstream hss(line);
-    std::string col;
-    while(std::getline(hss, col, ',')) 
-        headers.push_back(col); // salva i nomi delle colonne in headers
-
-    size_t n_cols = headers.size();
+    const std::vector<std::string>& headers = table.columns; // nomi delle colonne
+    const size_t n_cols = headers.size();
     std::vector<std::vector<double>> num_vals(n_cols);
     std::vector<bool> is_numeric(n_cols, true);
 
-    while (std::getline(ss, line)) {
-        if (line.empty()) continue;
-        std::istringstream rss(line);
-        for (size_t i = 0; i < n_cols; ++i) {
-            std::string cell;
-            if (!std::getline(rss, cell, ',')) 
-                break;
+    for (const auto& cells : table.rows) {
+        for (size_t i = 0; i < n_cols && i < cells.size(); ++i) {
+            const std::string& cell = cells[i];
             if (cell.empty()) 
                 continue;
             try {
@@ -368,7 +358,7 @@ JsonObject AnalyzingData(const JsonObject& in_state, std::shared_ptr<agents::Con
     try{
         std::string formatted_cot_prompt = format_cot_prompt(formatted_prompt, state);
         auto llm = context->getLLM();
-        auto response = llm->chat(formatted_cot_prompt);
+        auto response = timed_llm_call([&]{ return llm->chat(formatted_cot_prompt); });
         std::string analysis_text = response.content;
 
         std::cout << "Analysis:\n" << analysis_text << "\n" << std::endl;
@@ -535,7 +525,7 @@ JsonObject DecideTool(const JsonObject& in_state, std::shared_ptr<agents::Contex
     try{
         std::string formatted_cot_prompt = format_cot_prompt(formatted_prompt, state);
         auto llm = context->getLLM();
-        auto response = llm->chat(formatted_cot_prompt);
+        auto response = timed_llm_call([&]{ return llm->chat(formatted_cot_prompt); });
         std::string raw_response = response.content;
 
         // trim + lowercase 
@@ -551,12 +541,22 @@ JsonObject DecideTool(const JsonObject& in_state, std::shared_ptr<agents::Contex
             "end"
         };
         
+        // Se la risposta nomina dei tool, vale l'ULTIMO nominato come parola intera: il modello spesso ragiona
+        // prima di decidere ("lookup_sales_data è già stato eseguito, quindi analyzing_data") e la decisione
+        // sta alla fine. "Parola intera" evita che "end" venga trovato dentro "trend" o "recommend".
+        // Python confronta invece l'intera risposta con get_close_matches e con del ragionamento non trova nulla.
+        auto is_word_char = [](char c){ return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
         std::string matched_tool = "";
-        //Se la risposta dell'LLM contiene il nome del tool, lo restituisce
+        size_t best_pos = 0;
         for (const auto& tool : valid_tools){
-            if (raw_response.find(tool) != std::string::npos){
-                matched_tool = tool;
-                break;
+            for (size_t pos = raw_response.find(tool); pos != std::string::npos; pos = raw_response.find(tool, pos + 1)){
+                const bool starts_word = pos == 0 || !is_word_char(raw_response[pos - 1]);
+                const size_t after = pos + tool.size();
+                const bool ends_word = after >= raw_response.size() || !is_word_char(raw_response[after]);
+                if (starts_word && ends_word && (matched_tool.empty() || pos > best_pos)){
+                    matched_tool = tool;
+                    best_pos = pos;
+                }
             }
         }
 
@@ -1187,7 +1187,7 @@ JsonObject CreateVisualization(const JsonObject& in_state, std::shared_ptr<agent
     try{
         std::string formatted_cot_configuration_prompt = format_cot_prompt(formatted_configuration_prompt, state);
         auto llm = context->getLLM();
-        auto response = llm->chat(formatted_cot_configuration_prompt);
+        auto response = timed_llm_call([&]{ return llm->chat(formatted_cot_configuration_prompt); });
         std::string raw_response = response.content;
 
         config = parse_chart_config(raw_response);
@@ -1199,10 +1199,10 @@ JsonObject CreateVisualization(const JsonObject& in_state, std::shared_ptr<agent
 
         std::string formatted_cot_chart_prompt = format_cot_prompt(formatted_chart_prompt, state);
 
-        auto code_response = llm->chat(formatted_cot_chart_prompt);
+        auto code_response = timed_llm_call([&]{ return llm->chat(formatted_cot_chart_prompt); });
         std::string chart_code = code_response.content;
 
-        // Pulisci eventuali code fences markdown e plt.show()
+        // Pulisce eventuali code fences markdown e plt.show()
         replace_all(chart_code, "```python", "");
         replace_all(chart_code, "```", "");
         replace_all(chart_code, "plt.show()", "");
@@ -1211,13 +1211,19 @@ JsonObject CreateVisualization(const JsonObject& in_state, std::shared_ptr<agent
         std::string out_error = "";
         std::string csv_file_path = "Output/result.csv"; 
 
-        if (!execute_matplotlib_code(chart_code, config, csv_file_path, out_error)) {
+        // Un codice vuoto verrebbe "eseguito" senza errori salvando un grafico vuoto: va trattato come fallimento,
+        // così la CoT riceve l'errore e il giudice non lo premia. (In Python exec("") passerebbe senza errori.)
+        if (chart_code.find_first_not_of(" \t\r\n") == std::string::npos) {
+            state["error"] = "Visualization code error: the model returned no chart code";
+            std::cerr << "[create_visualization] Validation Error: empty chart code\n";
+        }
+        else if (!execute_matplotlib_code(chart_code, config, csv_file_path, out_error)) {
             state["error"] = "Visualization code error: " + out_error;
             std::cerr << "[create_visualization] Validation Error:\n" << out_error << std::endl;
         }
         else{
             state["error"] = "";
-            std::cout << "[create_visualization] Chart saved to Output/chart.png\n"; 
+            std::cout << "[create_visualization] Chart saved to Output/chart.png\n\n"; 
         }
 
 
