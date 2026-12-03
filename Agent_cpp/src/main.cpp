@@ -1,3 +1,37 @@
+/**
+ * @file main.cpp
+ * @brief Entry point dell'agente C++ per l'analisi dati e la generazione di grafici.
+ *
+ * Flusso di esecuzione:
+ * 1. Legge gli argomenti da riga di comando.
+ * 2. Carica la configurazione da file YAML (--config) oppure usa i default di config.h.
+ * 3. Sovrascrive i parametri YAML con eventuali opzioni passate da terminale (che hanno sempre la precedenza).
+ * 4. Inizializza il client LLM globale (Ollama o Google) e il database DuckDB in memoria caricando i file Parquet dello schema.
+ * 5. Esegue la pipeline tramite SalesDataAgent e stampa esito, tempi per step e token consumati.
+ *    Eventuali errori della pipeline (es. query SQL errata) non causano un exit code diverso da 0,
+ *    così gli script di valutazione possono registrarli come risultato del modello e non come crash.
+ *
+ * Argomenti da terminale:
+ *   --config <file.yaml>   File di configurazione (sezioni agent, steps, schema, run).
+ *   --prompt <testo>       Domanda dell'utente (sovrascrive run.prompt).
+ *   --goal <testo>         Obiettivo del grafico; "" = nessun goal esplicito (si usa il prompt).
+ *   --mode <modo>          Modalità della pipeline (sovrascrive run.agent_mode):
+ *                            - full: routing LLM + lookup + analisi + grafico
+ *                            - analysis: percorso fisso lookup + analisi (senza routing né grafico)
+ *                            - lookup_only: esegue solo lo step lookup_sales_data
+ *   --no-vis               Scorciatoia per --mode analysis.
+ *   --lookup-only          Scorciatoia per --mode lookup_only.
+ *   --run-id <id>          Identificativo della run (sovrascrive run.run_id).
+ *   --save                 Salva i risultati della run in cache (run.save_results = true).
+ *   --reuse-from <id>      Riusa i risultati di una run salvata in cache (sovrascrive run.reuse_from).
+ *   -h, --help             Mostra la guida ai parametri ed esce.
+ *
+ * Esempi d'uso:
+ *   ./build/data_agent_cpp --config config/run_config.yaml
+ *   ./build/data_agent_cpp --config config/run_config.yaml --prompt "Top 5 stores by revenue" --no-vis
+ *   ./build/data_agent_cpp --config config/run_config.yaml --save --run-id prova_01
+ */
+
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -183,8 +217,6 @@ int main(int argc, char** argv){
             }
         }
     }
-
-    duckdb_disconnect(&con);
 
     duckdb_disconnect(&con);
     duckdb_close(&db);

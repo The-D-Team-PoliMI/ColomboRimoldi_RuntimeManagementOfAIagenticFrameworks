@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <iomanip>
 #include "timing.h"
+#include <agents-cpp/utils.h>
 
 namespace agent_cpp{
 
@@ -530,9 +531,8 @@ JsonObject DecideTool(const JsonObject& in_state, std::shared_ptr<agents::Contex
 
         // trim + lowercase 
         auto not_space = [](unsigned char c){ return !std::isspace(c); };
-        raw_response.erase(raw_response.begin(), std::find_if(raw_response.begin(), raw_response.end(), not_space));
-        raw_response.erase(std::find_if(raw_response.rbegin(), raw_response.rend(), not_space).base(), raw_response.end());
-        std::transform(raw_response.begin(), raw_response.end(), raw_response.begin(), [](unsigned char c){ return std::tolower(c); });
+        agents::Utils::trim(raw_response);      
+        raw_response = agents::Utils::toLower(raw_response);
 
         const std::vector<std::string> valid_tools = {
             "lookup_sales_data",

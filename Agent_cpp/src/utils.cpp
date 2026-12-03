@@ -14,6 +14,7 @@
 #include <sstream>
 #include <vector>
 #include <difflib.h>
+#include <agents-cpp/utils.h>
 
 namespace agent_cpp{
 
@@ -104,16 +105,6 @@ double sequence_similarity(const std::string& a, const std::string& b){
 
 
 namespace {
-
-// toglie gli spazi bianchi all'inizio e alla fine di una stringa, lasciando intatti quelli in mezzo
-std::string trim_str(const std::string& s){
-    size_t start = s.find_first_not_of(" \t\r\n");
-    if (start == std::string::npos)
-        return "";
-    size_t end = s.find_last_not_of(" \t\r\n");
-    return s.substr(start, end - start + 1);
-}
-
 
 // Controlla se una stringa è un numero completo e, se lo è, scrive il valore in out.
 // Restituisce true solo se tutta la stringa è un numero finito.
@@ -228,9 +219,8 @@ bool row_cells_match(const std::vector<std::string>& r1, const std::vector<std::
 // CSV pronto per il confronto IoU: nomi delle colonne in minuscolo e valori normalizzati.
 CsvTable parse_csv_string(const std::string& csv_str){
     CsvTable table = parse_csv(csv_str);
-    for (auto& col : table.columns){
-        std::transform(col.begin(), col.end(), col.begin(), [](unsigned char ch){ return std::tolower(ch); });
-    }
+    for (auto& col : table.columns)
+        col = agents::Utils::toLower(col);
     normalize_table(table);
     return table;
 }
@@ -288,7 +278,8 @@ CsvTable parse_csv(const std::string& csv){
 
     // Chiude la riga corrente: la prima riga non vuota è l'intestazione, le righe vuote si saltano.
     auto end_row = [&]{
-        cells.push_back(trim_str(cell));
+        agents::Utils::trim(cell);
+        cells.push_back(std::move(cell));
         cell.clear();
         if (!(cells.size() == 1 && cells[0].empty())){
             if (!header_done){
@@ -311,7 +302,8 @@ CsvTable parse_csv(const std::string& csv){
             } else
                 in_quotes = !in_quotes;
         } else if (c == ',' && !in_quotes){
-            cells.push_back(trim_str(cell));
+            agents::Utils::trim(cell);
+            cells.push_back(std::move(cell));
             cell.clear();
         } else if (c == '\n' && !in_quotes)
             end_row();                // l'eventuale \r prima di \n lo toglie trim_str
@@ -331,7 +323,9 @@ std::vector<double> evaluate_csv_consensus(const std::vector<std::string>& csv_l
     std::vector<CsvTable> tables(n);
     std::vector<bool> has_data(n, false);
     for (size_t i = 0; i < n; ++i){
-        has_data[i] = !trim_str(csv_list[i]).empty();
+        std::string trimmed = csv_list[i];
+        agents::Utils::trim(trimmed);
+        has_data[i] = !trimmed.empty();
         if (has_data[i])
             tables[i] = parse_csv_string(csv_list[i]);
     }
@@ -371,7 +365,7 @@ std::string judge_chat(const std::shared_ptr<agents::Context>& context, const st
 
     auto judge_opts = orig_opts;
     judge_opts.temperature = 0.2;
-    judge_opts.max_tokens = 1000;
+    judge_opts.max_tokens = 8000;
     llm->setOptions(judge_opts);
 
     auto response = timed_llm_call([&]{ return llm->chat(prompt); }, LLMRole::Judge);

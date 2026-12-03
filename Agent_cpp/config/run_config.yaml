@@ -5,10 +5,10 @@
 # =============================================================================
 
 agent:
-  provider: "ollama"                        # "ollama" | "google"
-  model: "mistral-8k:latest"         # "gemini-3.5-flash-lite"
-  ollama_url: "http://127.0.0.1:11434/api"  
-  gemini_api_key: ""                      # null = variabile d'ambiente GEMINI_API_KEY
+  provider: "google"                        # "ollama" | "google"
+  model: "gemini-3.5-flash-lite"         # "gemini-3.5-flash-lite"
+  ollama_url: "http://127.0.0.1:11434/api"  # /api/chat su castor
+  gemini_api_key: null                      # null = variabile d'ambiente GEMINI_API_KEY
 
 steps:
   decide_tool:
@@ -19,7 +19,7 @@ steps:
     temp_max: 0.1
     top_p_min: 1.0
     top_p_max: 1.0
-    max_tokens: 2000
+    max_tokens: 4000
     cot_n: 1
     use_cache: false
     eval: "none"
@@ -75,7 +75,7 @@ schema:
 run:
   prompt: "Show me the sales in Nov 2021"
   visualization_goal: ""      # "" = nessun goal esplicito, si usa il prompt
-  agent_mode: "lookup_only"          # "full" | "analysis" | "lookup_only"
+  agent_mode: "full"          # "full" | "analysis" | "lookup_only"
   run_id: null                # null = generato automaticamente
   save_results: false         # true = salva la run in cache
   reuse_from: null            # run_id di cui riusare i risultati (solo step con use_cache: true)
