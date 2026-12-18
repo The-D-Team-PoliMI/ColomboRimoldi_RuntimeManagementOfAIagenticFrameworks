@@ -153,6 +153,7 @@ JsonObject SalesDataAgent::invoke_step_raw(const std::string& step_name, const J
 JsonObject SalesDataAgent::finalize_cot_diagnostics(JsonObject result, const JsonObject& base_state,
                                                     const std::string& step_name, const JsonObject& diagnostics) const {
     result.erase("_cot_previous_response");
+    result.erase("_cot_previous_chart_config");
     result.erase("_cot_execution_error");
 
     JsonObject per_step = base_state.value("_cot_diagnostics_per_step", JsonObject::object());
@@ -183,6 +184,7 @@ JsonObject SalesDataAgent::apply_cot_iterations(const std::string& step_name, co
 
     JsonObject result = initial_result;
     std::string previous_output = extract_step_output(step_name, result);
+    JsonObject previous_chart_config = result.value("chart_config", JsonObject::object());
     std::string execution_error = result.value("error", "");
 
     for (int cot_i = 1; cot_i < requested_iterations; ++cot_i){
@@ -192,6 +194,8 @@ JsonObject SalesDataAgent::apply_cot_iterations(const std::string& step_name, co
 
         JsonObject iter_state = base_state;
         iter_state["_cot_previous_response"] = previous_output;
+        if (step_name == "create_visualization" && previous_chart_config.is_object() && !previous_chart_config.empty())
+            iter_state["_cot_previous_chart_config"] = previous_chart_config;
         iter_state["_cot_execution_error"] = execution_error;
         iter_state["error"] = "";
 
@@ -213,6 +217,8 @@ JsonObject SalesDataAgent::apply_cot_iterations(const std::string& step_name, co
                       << "/" << requested_iterations << ": execution error — " << new_error << "\n";
             result = new_result;
             previous_output = extract_step_output(step_name, new_result);
+            if (step_name == "create_visualization" && new_result.contains("chart_config") && new_result["chart_config"].is_object())
+                previous_chart_config = new_result["chart_config"];
             execution_error = new_error;
             continue;
         }
@@ -224,6 +230,8 @@ JsonObject SalesDataAgent::apply_cot_iterations(const std::string& step_name, co
                   << "/" << requested_iterations << ": similarity=" << ratio << "\n";
 
         result = new_result;
+        if (step_name == "create_visualization" && new_result.contains("chart_config") && new_result["chart_config"].is_object())
+            previous_chart_config = new_result["chart_config"];
         execution_error = "";
         diagnostics["similarities"].push_back(ratio);
         diagnostics["final_similarity"] = ratio;
@@ -389,6 +397,11 @@ JsonObject SalesDataAgent::execute_step_with_config(const std::string& step_name
     if (!sc.enabled){
         std::cout << "[" << step_name << "] Step disabled, skipping\n";
         return state;
+    }
+
+    if (sc.use_cache){
+        if (auto cached = lookup_cached_step(step_name, state, sc))
+            return *cached;
     }
 
     const auto step_start = Clock::now();

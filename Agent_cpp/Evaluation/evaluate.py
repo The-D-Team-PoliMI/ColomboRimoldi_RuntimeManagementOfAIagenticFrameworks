@@ -8,9 +8,9 @@ Punteggi, tutti in [0, 1] e calcolati solo se attesi per quella run:
     csv_score   lookup: somiglianza graduata con gt_data, deterministica. Stesso algoritmo di
                 compare_dataframes_similarity_gt del progetto Python (confrontabile con il csv_iou della tesi).
                 Atteso se la GT ha gt_data.
-    text_score  analisi: giudice LLM (Gemini) con la rubrica GT del progetto Python
+    text_score  analisi: giudice LLM (Ollama) con la rubrica GT del progetto Python
                 (factual_accuracy e coverage, 1-5). Atteso se la GT ha gt_analysis e mode != lookup_only.
-    vis_score   grafico: giudice LLM (Gemini) con la rubrica GT del progetto Python
+    vis_score   grafico: giudice LLM (Ollama) con la rubrica GT del progetto Python
                 (axis, chart type, functional equivalence, explicit requirements). Senza immagini.
                 Atteso se la GT ha gt_chart_config e mode == full.
 Un punteggio non atteso resta vuoto (non 0). Le run con status crash, timeout, llm_error o
@@ -24,25 +24,28 @@ Ingressi (in Evaluation/results/<name>/):
 Uscite (nella stessa cartella):
     scores.csv                       una riga per run (separatore ';')
     summary.csv                      una riga per config e per (config, difficoltà) (separatore ';')
-    <run>/judge_analysis.json        giudizi salvati (cache): non vengono richiesti di nuovo all'API
+    <run>/judge_analysis.json        giudizi salvati (cache): non vengono richiesti di nuovo al modello
     <run>/judge_vis.json
 
 Opzioni (tra parentesi il default se non indicate):
     --name NOME          cartella Evaluation/results/NOME (obbligatoria)
     --configs A B ...    valuta solo queste config (tutte)
-    --judge-model M      modello Gemini del giudice (gemini-3.5-flash-lite)
+    --judge-model M      modello Ollama del giudice (obbligatorio senza --no-judge)
+    --ollama-url URL     indirizzo base di Ollama (OLLAMA_HOST o http://127.0.0.1:11434)
+    --think MODO         thinking di Ollama: auto | low | medium | high | true | false | off (auto)
+    --timeout S          timeout in secondi per singola chiamata al giudice (600)
     --no-judge           solo punteggi deterministici (csv_*, vis_produced, vis_missing); text_score e
-                         vis_score restano vuoti e non serve la chiave API (no)
+                         vis_score restano vuoti e non serve Ollama (no)
     --force              ignora la cache dei giudizi e rigiudica tutto (no)
     --sleep S            pausa in secondi tra due chiamate al giudice (0)
-    --max-retries N      tentativi sugli errori temporanei dell'API: 429, 5xx, rete (5)
+    --max-retries N      tentativi sugli errori temporanei: 5xx, timeout, rete (5)
 
-La chiave API viene solo dalla variabile d'ambiente GEMINI_API_KEY. Serve il pacchetto google-genai.
+Usa la libreria standard HTTP di Python verso Ollama (/api/chat): nessuna dipendenza extra né chiave API.
 
 Esempi (dalla cartella Agent_cpp):
     python Evaluation/evaluate.py --name baseline_qwen --no-judge
-    python Evaluation/evaluate.py --name baseline_qwen
-    python Evaluation/evaluate.py --name baseline_qwen --sleep 4 --force
+    python Evaluation/evaluate.py --name baseline_qwen --judge-model mistral-5-nano
+    python Evaluation/evaluate.py --name baseline_qwen --judge-model mistral-5-nano --think low --force
 """
 
 from __future__ import annotations
@@ -57,6 +60,8 @@ import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -66,7 +71,8 @@ import numpy as np
 import pandas as pd
 
 EVAL_DIR = Path(__file__).resolve().parent
-DEFAULT_JUDGE_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+DEFAULT_TIMEOUT = 600
 
 EVALUATED_STATUSES = {"ok", "pipeline_error"}                   # run da valutare
 INFRA_STATUSES = {"crash", "timeout", "llm_error", "no_metadata"}  # problemi di infrastruttura: niente punteggi
@@ -618,16 +624,24 @@ def vis_score_from_judgment(parsed: Optional[dict], explicit: bool) -> dict:
 
 
 # =============================================================================
-# 3. Chiamata al giudice: Gemini, ritentativi, cache su file
+# 3. Chiamata al giudice: Ollama, ritentativi, cache su file
 # =============================================================================
 
 class JudgeError(Exception):
-    """Il giudice non ha risposto (errore dell'API dopo i ritentativi): punteggio vuoto, non 0.
-    transient=False per gli errori che non si risolvono riprovando (chiave non valida, modello inesistente)."""
+    """Il giudice non ha risposto (errore dopo i ritentativi): punteggio vuoto, non 0.
+    transient=False per gli errori che non si risolvono riprovando (modello inesistente, richiesta non valida)."""
 
     def __init__(self, message: str, transient: bool = True):
         super().__init__(message)
         self.transient = transient
+
+
+class OllamaHTTPError(RuntimeError):
+    """Errore HTTP restituito da Ollama, con codice di stato esposto per is_transient."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(f"HTTP {code}: {message}")
+        self.code = code
 
 
 # Dopo questo numero di errori non temporanei di fila la valutazione si ferma: quasi sempre è un problema di
@@ -671,54 +685,94 @@ def call_with_retries(call: Callable[[str], Tuple[str, dict]], prompt: str, max_
             sleep(wait)
 
 
-def make_gemini_judge(model: str) -> Callable[[str], Tuple[str, dict]]:
-    """Funzione prompt -> (testo della risposta, token usati) che chiama Gemini.
+def _ollama_chat_endpoint(ollama_url: str) -> str:
+    """Normalizza URL come http://127.0.0.1:11434, .../api o .../api/chat in .../api/chat."""
+    base = ollama_url.strip().rstrip("/")
+    if base.endswith("/api/chat"):
+        return base
+    if base.endswith("/api"):
+        return f"{base}/chat"
+    return f"{base}/api/chat"
 
-    temperature=0 e risposta forzata in JSON. Il ragionamento (thinking) viene tenuto al minimo:
-    i modelli Gemini 3 usano thinking_level (MINIMAL è il livello più basso; thinking_budget dei 2.x qui
-    dà errore 400). Se l'API rifiuta l'impostazione con un 400, si prova la successiva (LOW, poi nessuna)
-    e si tiene quella che funziona per tutte le chiamate seguenti.
+
+def make_ollama_judge(model: str, ollama_url: str = DEFAULT_OLLAMA_URL,
+                      timeout: int = DEFAULT_TIMEOUT,
+                      think: str = "auto") -> Callable[[str], Tuple[str, dict]]:
+    """Funzione prompt -> (testo della risposta, token usati) che chiama Ollama (/api/chat).
+
+    temperature=0 e risposta forzata in JSON (format='json').
+    Con think='auto' prova in sequenza 'low', False e infine omette il campo 'think' se il
+    modello/versione di Ollama lo rifiuta con HTTP 400, tenendo l'opzione che funziona per
+    tutte le chiamate seguenti.
     """
-    try:
-        from google import genai
-        from google.genai import types
-    except ImportError:
-        sys.exit("Manca il pacchetto google-genai: pip install google-genai (oppure usa --no-judge)")
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        sys.exit("Variabile d'ambiente GEMINI_API_KEY non impostata (oppure usa --no-judge)")
-
-    client = genai.Client(api_key=api_key)
-    thinking_options = ["MINIMAL", "LOW", None]          # None = nessuna impostazione (default del modello)
+    endpoint = _ollama_chat_endpoint(ollama_url)
+    if think == "auto":
+        think_options: List[Any] = ["low", False, None]
+    elif think == "off":
+        think_options = [None]
+    elif think == "true":
+        think_options = [True]
+    elif think == "false":
+        think_options = [False]
+    else:
+        think_options = [think]
     state = {"option": 0}
 
-    def config():
-        kwargs = {"temperature": 0, "response_mime_type": "application/json"}
-        level = thinking_options[state["option"]]
-        if level is not None:
-            kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=level)
-        return types.GenerateContentConfig(**kwargs)
+    def post(payload: dict) -> dict:
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                pass
+            raise OllamaHTTPError(e.code, err_body or str(e.reason)) from e
 
     def call(prompt: str) -> Tuple[str, dict]:
         while True:
+            think_val = think_options[state["option"]]
+            payload: dict = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "format": "json",
+                "options": {"temperature": 0},
+            }
+            if think_val is not None:
+                payload["think"] = think_val
             try:
-                response = client.models.generate_content(model=model, contents=prompt, config=config())
+                data = post(payload)
                 break
-            except Exception as e:                  # noqa: BLE001
-                if getattr(e, "code", None) == 400 and state["option"] < len(thinking_options) - 1:
-                    state["option"] += 1            # impostazione del thinking rifiutata: prova la successiva
-                    level = thinking_options[state["option"]]
-                    print(f"      giudice: richiesta rifiutata (400), riprovo con thinking_level="
-                          f"{level or 'default del modello'}", flush=True)
+            except OllamaHTTPError as e:
+                if e.code == 400 and state["option"] < len(think_options) - 1:
+                    state["option"] += 1
+                    nxt = think_options[state["option"]]
+                    print(f"      giudice: richiesta rifiutata (400), riprovo con think="
+                          f"{'omesso' if nxt is None else nxt}", flush=True)
                     continue
                 raise
-        usage = {"thinking_level": thinking_options[state["option"]]}
-        meta = getattr(response, "usage_metadata", None)
-        if meta is not None:
-            usage.update(prompt_tokens=getattr(meta, "prompt_token_count", None),
-                         output_tokens=getattr(meta, "candidates_token_count", None),
-                         thinking_tokens=getattr(meta, "thoughts_token_count", None))
-        return response.text or "", usage
+
+        msg = data.get("message") or {}
+        content = msg.get("content") or ""
+        usage: dict = {
+            "provider": "ollama",
+            "ollama_url": endpoint,
+            "think": think_options[state["option"]],
+            "prompt_tokens": data.get("prompt_eval_count"),
+            "output_tokens": data.get("eval_count"),
+        }
+        if msg.get("thinking"):
+            usage["thinking_chars"] = len(msg["thinking"])
+        return content, usage
 
     return call
 
@@ -1035,7 +1089,7 @@ def evaluate_results(results_dir: Path, judge: Optional[Judge], configs: Optiona
             if consecutive_fatal >= MAX_CONSECUTIVE_FATAL:
                 stopped = result.get("judge_error")
                 print(f"\nIl giudice ha restituito lo stesso tipo di errore {consecutive_fatal} volte di fila: "
-                      f"mi fermo.\nUltimo errore: {stopped}\nControlla GEMINI_API_KEY e --judge-model, "
+                      f"mi fermo.\nUltimo errore: {stopped}\nControlla --ollama-url e --judge-model, "
                       f"oppure valuta senza giudice con --no-judge.")
                 break
     except KeyboardInterrupt:
@@ -1056,8 +1110,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Valutazione offline dei risultati del benchmark C++")
     ap.add_argument("--name", required=True, help="cartella Evaluation/results/NOME")
     ap.add_argument("--configs", nargs="+", help="valuta solo queste config (default: tutte)")
-    ap.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL, help=f"modello Gemini (default {DEFAULT_JUDGE_MODEL})")
-    ap.add_argument("--no-judge", action="store_true", help="solo punteggi deterministici, senza API")
+    ap.add_argument("--judge-model", help="modello Ollama del giudice (obbligatorio senza --no-judge)")
+    ap.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL,
+                    help=f"URL base di Ollama (default {DEFAULT_OLLAMA_URL})")
+    ap.add_argument("--think", default="auto",
+                    choices=["auto", "low", "medium", "high", "true", "false", "off"],
+                    help="impostazione thinking per Ollama (default auto: prova low -> false -> omesso)")
+    ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
+                    help=f"timeout in secondi per chiamata al giudice (default {DEFAULT_TIMEOUT})")
+    ap.add_argument("--no-judge", action="store_true", help="solo punteggi deterministici, senza Ollama")
     ap.add_argument("--force", action="store_true", help="ignora la cache dei giudizi")
     ap.add_argument("--sleep", type=float, default=0.0, help="pausa in secondi tra due chiamate al giudice")
     ap.add_argument("--max-retries", type=int, default=5, help="tentativi sugli errori temporanei (default 5)")
@@ -1069,9 +1130,12 @@ def main() -> None:
 
     judge = None
     if not args.no_judge:
-        judge = Judge(make_gemini_judge(args.judge_model), args.judge_model, max_retries=args.max_retries,
+        if not args.judge_model:
+            sys.exit("Specifica il modello Ollama con --judge-model <modello> (oppure usa --no-judge)")
+        judge = Judge(make_ollama_judge(args.judge_model, args.ollama_url, args.timeout, args.think),
+                      args.judge_model, max_retries=args.max_retries,
                       sleep_between=args.sleep, force=args.force)
-        print(f"Giudice: {args.judge_model}")
+        print(f"Giudice Ollama: {args.judge_model} ({_ollama_chat_endpoint(args.ollama_url)}, think={args.think})")
     else:
         print("Giudice disattivato (--no-judge): solo punteggi deterministici")
 
@@ -1086,7 +1150,7 @@ def main() -> None:
 
     print_summary(summary)
     if judge is not None:
-        print(f"Chiamate all'API del giudice: {judge.api_calls}")
+        print(f"Chiamate al giudice: {judge.api_calls}")
     print(f"Punteggi: {results_dir / 'scores.csv'}")
     print(f"Riepilogo: {results_dir / 'summary.csv'}")
 

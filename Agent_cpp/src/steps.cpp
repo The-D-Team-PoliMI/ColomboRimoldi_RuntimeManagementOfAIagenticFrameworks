@@ -684,7 +684,7 @@ Reasoning:
 - Step 4: X-axis = Date (time progression), Y-axis = Revenue (metric being tracked)
 - Step 5: Title: "Revenue Trends Over Time" (clear, includes both variables)
 
-Output: {{"chart_type": "line", "x_axis": "Date", "y_axis": "Revenue", "title": "Revenue Trends Over Time"}}
+Output: {"chart_type": "line", "x_axis": "Date", "y_axis": "Revenue", "title": "Revenue Trends Over Time"}
 
 Example 2 - Categorical comparison:
 Data columns: Product_Name, Units_Sold
@@ -697,7 +697,7 @@ Reasoning:
 - Step 4: X-axis = Product_Name (categories), Y-axis = Units_Sold (values to compare)
 - Step 5: Title: "Units Sold by Product" (shows what's being compared)
 
-Output: {{"chart_type": "bar", "x_axis": "Product_Name", "y_axis": "Units_Sold", "title": "Units Sold by Product"}}
+Output: {"chart_type": "bar", "x_axis": "Product_Name", "y_axis": "Units_Sold", "title": "Units Sold by Product"}
 
 Example 3 - Correlation analysis:
 Data columns: Price, Demand, Product_ID
@@ -710,7 +710,7 @@ Reasoning:
 - Step 4: X-axis = Price (independent variable), Y-axis = Demand (dependent variable)
 - Step 5: Title: "Price vs Demand Analysis" (shows both variables being correlated)
 
-Output: {{"chart_type": "scatter", "x_axis": "Price", "y_axis": "Demand", "title": "Price vs Demand Analysis"}}
+Output: {"chart_type": "scatter", "x_axis": "Price", "y_axis": "Demand", "title": "Price vs Demand Analysis"}
 
 Example 4 - Cumulative values:
 Data columns: Month, Cumulative_Sales
@@ -723,7 +723,7 @@ Reasoning:
 - Step 4: X-axis = Month (time), Y-axis = Cumulative_Sales (accumulated metric)
 - Step 5: Title: "Cumulative Sales Growth" (describes the accumulation)
 
-Output: {{"chart_type": "area", "x_axis": "Month", "y_axis": "Cumulative_Sales", "title": "Cumulative Sales Growth"}}
+Output: {"chart_type": "area", "x_axis": "Month", "y_axis": "Cumulative_Sales", "title": "Cumulative Sales Growth"}
 
 Example 5 - Regional comparison:
 Data columns: Region, Average_Revenue, Store_Count
@@ -736,7 +736,7 @@ Reasoning:
 - Step 4: X-axis = Region (categories), Y-axis = Average_Revenue (metric from goal)
 - Step 5: Title: "Average Revenue by Region" (clear comparison statement)
 
-Output: {{"chart_type": "bar", "x_axis": "Region", "y_axis": "Average_Revenue", "title": "Average Revenue by Region"}}
+Output: {"chart_type": "bar", "x_axis": "Region", "y_axis": "Average_Revenue", "title": "Average Revenue by Region"}
 
 Example 6 - Multi-series comparison (grouped bar):
 Data columns: Product_Class, Avg_Revenue_Promo, Avg_Revenue_Non_Promo, Abs_Difference
@@ -749,7 +749,7 @@ Reasoning:
 - Step 4: X-axis = Product_Class (categories), Y-axes = [Avg_Revenue_Promo, Avg_Revenue_Non_Promo] (both series)
 - Step 5: Title clearly names both series being compared
 
-Output: {{"chart_type": "bar", "x_axis": "Product_Class", "y_axes": ["Avg_Revenue_Promo", "Avg_Revenue_Non_Promo"], "title": "Average Revenue per Unit: Promo vs Non-Promo by Product Class"}}
+Output: {"chart_type": "bar", "x_axis": "Product_Class", "y_axes": ["Avg_Revenue_Promo", "Avg_Revenue_Non_Promo"], "title": "Average Revenue per Unit: Promo vs Non-Promo by Product Class"}
 
 Example 7 - Long-format grouped bar chart (data has a discriminator column, use group_by):
 Data columns: region, year, avg_monthly_revenue (8 rows: 4 regions × 2 years, long format)
@@ -762,7 +762,7 @@ Reasoning:
 - Step 4: x_axis = region, y_axis = avg_monthly_revenue (the metric), group_by = year (to split into two bar series). Do NOT use y_axes here — that would require wide-format columns which don't exist.
 - Step 5: Title names both variables being compared
 
-Output: {{"chart_type": "bar", "x_axis": "region", "y_axis": "avg_monthly_revenue", "group_by": "year", "title": "Avg Monthly Revenue by Region: 2022 vs 2023"}}
+Output: {"chart_type": "bar", "x_axis": "region", "y_axis": "avg_monthly_revenue", "group_by": "year", "title": "Avg Monthly Revenue by Region: 2022 vs 2023"}
 
 
 ## OUTPUT FORMAT
@@ -896,7 +896,7 @@ Now, based on this reasoning, generate the Python code.
 ## EXAMPLES WITH REASONING
 
 Example 1 - Bar chart with categorical data:
-config = {{"chart_type": "bar", "x_axis": "Product", "y_axis": "Sales", "title": "Sales by Product"}}
+config = {"chart_type": "bar", "x_axis": "Product", "y_axis": "Sales", "title": "Sales by Product"}
 
 Reasoning:
 - Step 1: Bar chart, x=Product (categorical), y=Sales (numeric), title provided
@@ -922,7 +922,7 @@ plt.tight_layout()
 plt.show()
 
 Example 2 - Line chart with dates:
-config = {{"chart_type": "line", "x_axis": "Date", "y_axis": "Revenue", "title": "Revenue Over Time"}}
+config = {"chart_type": "line", "x_axis": "Date", "y_axis": "Revenue", "title": "Revenue Over Time"}
 
 Reasoning:
 - Step 1: Line chart, x=Date (temporal), y=Revenue (numeric), time series visualization
@@ -949,7 +949,7 @@ plt.tight_layout()
 plt.show()
 
 Example 3 - Scatter plot (no rotation needed):
-config = {{"chart_type": "scatter", "x_axis": "Price", "y_axis": "Demand", "title": "Price vs Demand"}}
+config = {"chart_type": "scatter", "x_axis": "Price", "y_axis": "Demand", "title": "Price vs Demand"}
 
 Reasoning:
 - Step 1: Scatter plot, x=Price (numeric), y=Demand (numeric), correlation analysis
@@ -975,7 +975,7 @@ plt.tight_layout()
 plt.show()
 
 Example 4 - Area chart with months:
-config = {{"chart_type": "area", "x_axis": "Month", "y_axis": "Cumulative_Sales", "title": "Cumulative Sales Growth"}}
+config = {"chart_type": "area", "x_axis": "Month", "y_axis": "Cumulative_Sales", "title": "Cumulative Sales Growth"}
 
 Reasoning:
 - Step 1: Area chart, x=Month (temporal/sequential), y=Cumulative_Sales (numeric), shows volume
@@ -1003,7 +1003,7 @@ plt.tight_layout()
 plt.show()
 
 Example 5 - Bar chart with many categories:
-config = {{"chart_type": "bar", "x_axis": "Store_Location", "y_axis": "Revenue", "title": "Revenue by Store Location"}}
+config = {"chart_type": "bar", "x_axis": "Store_Location", "y_axis": "Revenue", "title": "Revenue by Store Location"}
 
 Reasoning:
 - Step 1: Bar chart, x=Store_Location (categorical, likely many stores), y=Revenue
@@ -1030,7 +1030,7 @@ plt.show()
 
 
 Example 6 - Grouped bar chart (multi-series, config has 'y_axes'):
-config = {{"chart_type": "bar", "x_axis": "Product_Class", "y_axes": ["Avg_Revenue_Promo", "Avg_Revenue_Non_Promo"], "title": "Promo vs Non-Promo Revenue by Product Class"}}
+config = {"chart_type": "bar", "x_axis": "Product_Class", "y_axes": ["Avg_Revenue_Promo", "Avg_Revenue_Non_Promo"], "title": "Promo vs Non-Promo Revenue by Product Class"}
 
 Reasoning:
 - Step 1: Bar chart, config has 'y_axes' (list of 2) → grouped bar, multi-series
@@ -1066,7 +1066,7 @@ plt.show()
 
 
 Example 7 - Grouped bar from long-format data (config has 'group_by'):
-config = {{"chart_type": "bar", "x_axis": "region", "y_axis": "avg_monthly_revenue", "group_by": "year", "title": "Avg Monthly Revenue by Region: 2022 vs 2023"}}
+config = {"chart_type": "bar", "x_axis": "region", "y_axis": "avg_monthly_revenue", "group_by": "year", "title": "Avg Monthly Revenue by Region: 2022 vs 2023"}
 
 Reasoning:
 - Step 1: Bar chart, config has 'group_by' = 'year' → data is in LONG FORMAT, split into series by year value
@@ -1119,15 +1119,17 @@ Return ONLY the Python code. No markdown formatting. No code fences. No explanat
  * @return true se lo script viene eseguito senza errori, false altrimenti.
  */
 static bool execute_matplotlib_code(const std::string& chart_code, const JsonObject& chart_config, const std::string& csv_file_path, std::string& out_error) {
+    
     std::ostringstream script;
+    script << "import json\n";
     script << "import matplotlib\n";
     script << "matplotlib.use('Agg')\n";
     script << "import matplotlib.pyplot as plt\n";
     script << "import pandas as pd\n\n";
-    
-    script << "data_df = pd.read_csv('" << csv_file_path << "')\n";
-    script << "config = " << chart_config.dump() << "\n\n";
-    
+
+    script << "data_df = pd.read_csv(" << JsonObject(csv_file_path).dump() << ")\n";
+    script << "config = json.loads(" << JsonObject(chart_config.dump()).dump() << ")\n\n";
+
     script << "# --- Generated Code ---\n";
     script << chart_code << "\n";
     script << "# Salva il grafico generato\n";
@@ -1185,7 +1187,16 @@ JsonObject CreateVisualization(const JsonObject& in_state, std::shared_ptr<agent
     JsonObject config;
 
     try{
-        std::string formatted_cot_configuration_prompt = format_cot_prompt(formatted_configuration_prompt, state);
+        std::string formatted_cot_configuration_prompt = formatted_configuration_prompt;
+        if (state.contains("_cot_previous_chart_config") &&
+            state["_cot_previous_chart_config"].is_object() &&
+            !state["_cot_previous_chart_config"].empty()) {
+            JsonObject cfg_cot_state = {
+                {"_cot_previous_response", state["_cot_previous_chart_config"].dump(2)},
+                {"_cot_execution_error", state.value("_cot_execution_error", "")}
+            };
+            formatted_cot_configuration_prompt = format_cot_prompt(formatted_configuration_prompt, cfg_cot_state);
+        }
         auto llm = context->getLLM();
         auto response = timed_llm_call([&]{ return llm->chat(formatted_cot_configuration_prompt); });
         std::string raw_response = response.content;
